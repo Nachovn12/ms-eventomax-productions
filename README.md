@@ -1,4 +1,4 @@
-<a href="https://eventomax-production-portal-app.s3.us-east-1.amazonaws.com/index.html">
+<a href="https://7dewsdyt7i.execute-api.us-east-1.amazonaws.com/index.html">
   <img src="docs/assets/eventomax-productions-banner.svg" alt="EventoMax — Producciones" width="100%" />
 </a>
 
@@ -15,11 +15,18 @@
   - `quote.gen` → Generación y republicación idempotente del Acta de Cierre PDF al estado `CERRADO`.
 - **Transactional Outbox hacia Apache Kafka:** Persiste eventos de dominio (`ProductionCreated`, `ProductionStatusChanged`) en `outbox_events` dentro de la misma transacción de negocio y los publica hacia el tópico `productions.events` mediante `OutboxRelay` cuando `KAFKA_OUTBOX_RELAY_ENABLED=true`.
 
-## Accesos Relacionados (Demo AWS)
+## Novedades del Examen Final Transversal (EFT)
+
+- **EFT-06 / Kafka productor:** KafkaConfig conserva exclusivamente ProducerFactory y KafkaTemplate; las configuraciones de consumidores utilizadas en pruebas se mantienen en el ámbito de test. Productions publica eventos de dominio; Report y Audit son los consumidores.
+- **Publicación confiable:** acks=all, enable.idempotence=true y max.in.flight.requests.per.connection=1. OutboxRelay usa aggregateId como clave y espera confirmación del broker antes de marcar el evento enviado.
+- **Orden e idempotencia:** la clave agrupa eventos de una producción en una partición mientras se mantiene la estrategia de particionado. No implica orden global ni exactly-once extremo a extremo; los consumidores deduplican por eventId.
+- **Validación pendiente:** verificar eventos reales, claves, particiones, ISR y grupos en el clúster AWS RF=3.
+
+## Accesos relacionados previstos (Demo AWS)
 
 | Recurso | Enlace HTTPS | Acceso |
 | :--- | :--- | :--- |
-| **Portal Web EventoMax** | [Abrir Portal Web](https://eventomax-production-portal-app.s3.us-east-1.amazonaws.com/index.html) | Microsoft Entra ID (OAuth 2.0 PKCE) |
+| **Portal Web EventoMax** | [Abrir Portal Web](https://7dewsdyt7i.execute-api.us-east-1.amazonaws.com/index.html) | Microsoft Entra ID (OAuth 2.0 PKCE) |
 | **Swagger UI (Tag `Producciones` / `Organizadores`)** | [Abrir Swagger UI](https://7dewsdyt7i.execute-api.us-east-1.amazonaws.com/swagger-ui/index.html) | Lectura pública · `Bearer <JWT>` |
 
 ## Endpoints Expuestos (`expose 8080`)
@@ -103,12 +110,12 @@ flowchart TB
         direction LR
         CTRL["Controllers + Saga Service"] --> PG[("PostgreSQL (V1..V8)<br/>productions · outbox_events<br/>organizer_contacts")]
         CTRL -->|"AFTER_COMMIT"| PUB["RabbitMQCommandPublisher<br/>(Publisher Confirms)"]
-        PG --> RELAY["OutboxRelay<br/>(@Scheduled)"]
+        PG --> RELAY["OutboxRelay<br/>KafkaTemplate · ACK del broker"]
     end
 
     CTRL -->|"REST Reserva / Compensación"| CAT["ms-eventomax-catalog (:8080)"]
     PUB -->|"email.send · crew.ticket · quote.gen"| RMQ[["RabbitMQ (cmd.direct)"]]
-    RELAY -->|"KafkaEventEnvelope"| KFK[["Apache Kafka (productions.events)"]]
+    RELAY -->|"KafkaEventEnvelope · key aggregateId"| KFK[["Apache Kafka (productions.events)"]]
 ```
 
 ## Variables de Entorno y Verificación
@@ -129,3 +136,16 @@ flowchart TB
 # Despliegue Docker en red eventomax-net (mem_limit: 640m)
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
 ```
+
+## Evidencias de validación EFT
+
+| Evidencia | Resultado |
+| :--- | :--- |
+| Integración | [PR #33](https://github.com/Nachovn12/ms-eventomax-productions/pull/33) |
+| CI de referencia | [GitHub Actions 49470856066](https://github.com/Nachovn12/ms-eventomax-productions/actions/runs/49470856066) |
+| Commit de código validado | [`c9a0b06`](https://github.com/Nachovn12/ms-eventomax-productions/commit/c9a0b06992d72f338dba29afe2bc02111f14615c) |
+| Pruebas y build | 291 pruebas contabilizadas: 290 aprobadas, una omitida (LiveCatalogHttpConcurrencyIntegrationTest, opt-in externo), cero fallos o errores. Docker Build y reportes Surefire publicados. |
+
+**Estado:** código integrado y probado en CI; despliegue definitivo y validación integral AWS pendientes. Las URLs de demo son referencias del entorno previsto, no disponibilidad confirmada.
+
+[Runbook EFT de despliegue y rollback](https://github.com/Nachovn12/infra-eventomax/blob/7f8bb34ae5818439d9b4866bed1c334a799dd365/docs/RUNBOOK_COMPOSE_DESPLIEGUE.md) · [Infraestructura](https://github.com/Nachovn12/infra-eventomax)
